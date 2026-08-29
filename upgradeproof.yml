@@ -1,0 +1,36 @@
+version: 2
+
+compose:
+  file: compose.upgrade.yaml
+
+paths:
+  - name: stable-to-current
+    from:
+      env:
+        SPLIIT_TAG: 3b8ab306aa25013a199a533ee5fdeb6520bf4228
+    to:
+      env:
+        SPLIIT_TAG: current
+      build:
+        services:
+          - migrate
+          - api
+          - worker
+          - web
+        tag_env: SPLIIT_TAG
+
+health:
+  type: http
+  url: http://127.0.0.1:18083/health/readiness
+  timeout: 180s
+  interval: 2s
+
+seed:
+  command: python3 ./upgrade-tests/state.py seed
+  timeout: 90s
+
+verify:
+  checks:
+    - name: finance-state-and-release-identities
+      command: python3 ./upgrade-tests/state.py verify
+      timeout: 180s
