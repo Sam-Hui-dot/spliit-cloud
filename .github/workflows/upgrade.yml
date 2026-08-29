@@ -1,0 +1,33 @@
+name: Upgrade from latest release
+
+on:
+  pull_request:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stable-to-current:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Test release-to-current upgrade
+        uses: Sam-Hui-dot/upgradeproof@7ec473b9f4643c17615555ce757bc040aad968f4 # v0.1.0
+        with:
+          config: upgradeproof.yml
+          path: stable-to-current
+          report-directory: .upgradeproof
+
+      - name: Upload UpgradeProof evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: upgradeproof-stable-to-current
+          path: .upgradeproof/
+          include-hidden-files: true
+          if-no-files-found: error

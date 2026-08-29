@@ -1,0 +1,118 @@
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: spliit
+      POSTGRES_USER: spliit
+      POSTGRES_PASSWORD: upgradeproof
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U spliit -d spliit']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    image: ghcr.io/antonio-ivanovski/spliit-cloud-migrate:${SPLIIT_TAG}
+    build:
+      context: .
+      target: migrate
+      args:
+        APP_SCOPE: '@spliit/db'
+    environment:
+      DATABASE_URL: postgresql://spliit:upgradeproof@db:5432/spliit
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    image: ghcr.io/antonio-ivanovski/spliit-cloud-api:${SPLIIT_TAG}
+    build:
+      context: .
+      target: api
+      args:
+        APP_SCOPE: '@spliit/api'
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgresql://spliit:upgradeproof@db:5432/spliit
+      APP_URL: http://127.0.0.1:18083
+      WEB_ORIGINS: http://127.0.0.1:18083
+      BETTER_AUTH_URL: http://127.0.0.1:18083
+      BETTER_AUTH_SECRET: upgradeproof-synthetic-auth-secret
+      TRUST_PROXY: 'true'
+      SIGNUP_MODE: open
+      ENABLE_ANONYMOUS_AUTH: 'true'
+      JOBS_ENABLED: 'false'
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: 1025
+      EMAIL_FROM: upgradeproof@example.invalid
+      EMAIL_UNSUBSCRIBE_SECRET: upgradeproof-synthetic-unsubscribe-secret
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'bun -e "fetch(''http://127.0.0.1:3001/health/readiness'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  worker:
+    image: ghcr.io/antonio-ivanovski/spliit-cloud-worker:${SPLIIT_TAG}
+    build:
+      context: .
+      target: worker
+      args:
+        APP_SCOPE: '@spliit/worker'
+    environment:
+      DATABASE_URL: postgresql://spliit:upgradeproof@db:5432/spliit
+      DATABASE_APPLICATION_NAME: spliit-worker
+      WEB_ORIGINS: http://127.0.0.1:18083
+      BETTER_AUTH_URL: http://127.0.0.1:18083
+      BETTER_AUTH_SECRET: upgradeproof-synthetic-auth-secret
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: 1025
+      EMAIL_FROM: upgradeproof@example.invalid
+      EMAIL_UNSUBSCRIBE_SECRET: upgradeproof-synthetic-unsubscribe-secret
+      JOBS_ENABLED: 'false'
+      JOBS_ADMIN_HOST: 0.0.0.0
+      JOBS_ADMIN_PORT: 3003
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'bun -e "fetch(''http://127.0.0.1:3003/health/readiness'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  web:
+    image: ghcr.io/antonio-ivanovski/spliit-cloud-web:${SPLIIT_TAG}
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    ports:
+      - '127.0.0.1:18083:80'
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1/health/liveness >/dev/null']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+volumes:
+  postgres_data:
